@@ -27,7 +27,7 @@ The folders sit flat under `skills/` so each one can be copied on its own. Where
 Claude Code, personal skills:
 
 ```bash
-git clone <this-repository-url> open-agent-skills
+git clone https://github.com/abdoazzazy20-arch/open-agent-skills.git
 mkdir -p ~/.claude/skills
 cp -R open-agent-skills/skills/<skill-name> ~/.claude/skills/
 ```
