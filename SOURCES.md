@@ -39,3 +39,7 @@ Apache 2.0 requires the licence and notices to travel with the code; that is why
 The seb1n set ships 14 small scripts: 12 validators and inspectors, one demo runner, and one repository-wide validator. All use the Python standard library only. Two of them start a local process — the demo runner runs the repository's own validator scripts with the same interpreter, and the PDF inspector calls the local `pdfinfo` binary if it is installed. None makes a network call, reads credentials, or executes downloaded code.
 
 The Anthropic document skills (`docx`, `pdf`, `pptx`, `xlsx`) ship Python scripts as part of their production implementations. They are included unchanged and unreviewed by us: read them before running them.
+
+## Written here, not copied
+
+- **`repo-tools`** — written in this repository on 21 Dec 2026 from a public reel and hands-on testing on public repos; no upstream text is copied. It describes six third-party tools: gitingest (MIT, package `gitingest`), gitdiagram (MIT), github1s (MIT), deepwiki, github.dev (GitHub) and gitreverse. None of their code is included here.
