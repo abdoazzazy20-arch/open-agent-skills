@@ -120,6 +120,7 @@ Every skill in this repository, with the upstream repository, commit and licence
 | `summarization` | seb1n/awesome-ai-agent-skills | `75865a5` | MIT | `seb1n/research-and-knowledge/summarization` |
 | `systematic-debugging` | obra/superpowers | `522986d` | MIT | `superpowers/skills/systematic-debugging` |
 | `task-automation` | seb1n/awesome-ai-agent-skills | `75865a5` | MIT | `seb1n/productivity-and-workflow/task-automation` |
+| `teams` | — (written in this repo, 21 Dec 2026; doc, not a skill) | — | Original work (no upstream licence) | — |
 | `technical-writing` | seb1n/awesome-ai-agent-skills | `75865a5` | MIT | `seb1n/writing-and-content/technical-writing` |
 | `terms-of-service-generation` | seb1n/awesome-ai-agent-skills | `75865a5` | MIT | `seb1n/legal-and-compliance/terms-of-service-generation` |
 | `test-driven-development` | obra/superpowers | `522986d` | MIT | `superpowers/skills/test-driven-development` |
