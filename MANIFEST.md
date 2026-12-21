@@ -103,6 +103,7 @@ Every skill in this repository, with the upstream repository, commit and licence
 | `query-optimization` | seb1n/awesome-ai-agent-skills | `75865a5` | MIT | `seb1n/database/query-optimization` |
 | `receiving-code-review` | obra/superpowers | `522986d` | MIT | `superpowers/skills/receiving-code-review` |
 | `refactoring` | seb1n/awesome-ai-agent-skills | `75865a5` | MIT | `seb1n/code-and-development/refactoring` |
+| `repo-tools` | — (written in this repo, 21 Dec 2026) | — | Original work (no upstream licence) | — |
 | `report-generation` | seb1n/awesome-ai-agent-skills | `75865a5` | MIT | `seb1n/communication/report-generation` |
 | `requesting-code-review` | obra/superpowers | `522986d` | MIT | `superpowers/skills/requesting-code-review` |
 | `sales-email-sequences` | seb1n/awesome-ai-agent-skills | `75865a5` | MIT | `seb1n/sales/sales-email-sequences` |
@@ -141,4 +142,4 @@ Every skill in this repository, with the upstream repository, commit and licence
 | `writing-skills` | obra/superpowers | `522986d` | MIT | `superpowers/skills/writing-skills` |
 | `xlsx` | anthropics/skills | `c82f95b` | Apache-2.0 (per-skill LICENSE.txt) | `anthropics/skills/xlsx` |
 
-Total: 136 skills.
+Total: 137 skills.
