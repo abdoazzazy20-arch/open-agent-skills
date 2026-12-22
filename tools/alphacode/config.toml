@@ -1,0 +1,18 @@
+# AlphaCode team config (template).
+#
+# Copy to ~/.alphacode/config.toml, or point ALPHACODE_HOME at a directory that
+# holds this file. Nothing here is a secret, and no secret belongs in this
+# repository: the built-in free provider needs no API key at all, and any paid
+# provider key is read from an environment variable, never from this file.
+#
+# Full reference: https://github.com/dragonked2/alphacode/blob/main/docs/configuration.md
+
+# Keep content out of telemetry. "everything" | "no_content" | "nothing".
+telemetry = "no_content"
+
+# A team tool does not need a swarm of child agents.
+max_child_agents = 4
+
+# "none" | "low" | "medium" | "high" | "swarm" | "swarm-deep".
+# Low keeps a short task short and cheap on the free provider.
+reasoning_effort = "low"
