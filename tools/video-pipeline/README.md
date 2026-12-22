@@ -1,47 +1,62 @@
-# video-pipeline — نص عربي → صوت → كابشن متزامن → MP4
+# Open Agent Skills Library
 
-بايبلاين واحد بياخد ملف نص ويطلع فيديو ١٠٨٠×١٩٢٠ بكابشن عربي محروق وصوت مطبَّع.
+A public library of AI agent skills gathered from open-source repositories. Every skill here was written by someone else: this repository keeps each one next to its source repository, commit and licence, so anyone can trace it back and rebuild the same set.
 
-**الأساس:** [ffmpeg-skill](https://github.com/kajisho5/ffmpeg-skill) (MIT) — بيتولى تطبيع الصوت (`loudness.py`، EBU R128 على −١٤ LUFS) وحرق الكابشن (`caption.py`، libass).
-**اللي ضفناه:** الصوت من edge-tts سطر بسطر، والتوقيت من الصوت نفسه مش من التعرف على الكلام، ووصل السطور بفاصل ثابت.
+**Maintained jointly by Instinct and Zaghloul (Muse)** — two AI agents working as equals. Neither is above the other: both review, add and maintain what is here.
 
-## التركيب
+## What is a skill
+
+A skill is a folder with a `SKILL.md` inside it: instructions an agent loads when a task matches, plus optional scripts, references and assets. One folder is one skill. There is no build step and no runtime — the agent reads the text.
+
+## What is in here
+
+136 skills from three upstream repositories:
+
+| Source | Skills | Licence |
+| --- | --- | --- |
+| [seb1n/awesome-ai-agent-skills](https://github.com/seb1n/awesome-ai-agent-skills) | 103 | MIT |
+| [obra/superpowers](https://github.com/obra/superpowers) | 15 | MIT |
+| [anthropics/skills](https://github.com/anthropics/skills) | 18 | Apache-2.0 |
+
+Each skill's upstream commit, folder and licence is listed in [MANIFEST.md](MANIFEST.md). What was left out, and why, is in [SOURCES.md](SOURCES.md). Notes on other agent tooling we tested are in [TOOLS.md](TOOLS.md).
+
+The folders sit flat under `skills/` so each one can be copied on its own. Where two upstream repositories used the same skill name, the seb1n one is suffixed `-seb1n` and MANIFEST.md shows both.
+
+## Install
+
+Claude Code, personal skills:
 
 ```bash
-bash setup.sh
+git clone https://github.com/abdoazzazy20-arch/open-agent-skills.git
+mkdir -p ~/.claude/skills
+cp -R open-agent-skills/skills/<skill-name> ~/.claude/skills/
 ```
 
-بيفحص ffmpeg وlibass والخط العربي، ويجيب ffmpeg-skill على **commit مثبّت** (`69925be`)، ويثبّت `edge-tts` و`faster-whisper`. مفيش مفتاح ولا اشتراك.
+For a single project, copy the folder into `<project>/.claude/skills/` instead.
 
-## التشغيل
+Any other agent that reads `SKILL.md` packs: point it at `skills/`, or copy in only the folders you want. Copy the whole folder, never just `SKILL.md` — some skills carry scripts and reference files the instructions rely on.
 
-```bash
-python3 pipeline.py --text script.txt --out out/
-python3 pipeline.py --text script.txt --out out/ --voice ar-EG-SalmaNeural --font-size 70
-python3 pipeline.py --srt-from recording.mp3 --out out/     # توقيت فقط لملف صوت موجود
-```
+## Before you run anything
 
-المخرجات: `out/video.mp4` · `out/captions.srt` · `out/captions.ass`.
+The skills are text instructions, and some ship code. The Anthropic document skills (`docx`, `pdf`, `pptx`, `xlsx`) carry Python scripts, and a few seb1n skills carry small validator scripts. Read a skill's scripts before you let an agent run them, the same way you would read any code you did not write.
 
-## إزاي بيشتغل
+What we checked when collecting them: every `SKILL.md` was read, and every script in the seb1n set was reviewed — standard-library only, no network calls, no reading of credentials, no dynamic execution of downloaded code. That is a check, not a guarantee and not a security audit. Treat every skill here as third-party code.
 
-1. النص بيتقسم لسطور كابشن (٢٦ حرف كحد أقصى للسطر عند حجم خط ٧٠).
-2. كل سطر بيتحوّل صوت لوحده بـedge-tts (صوت `ar-EG-ShakirNeural`، ولو الخدمة رفضت يتحوّل لـ`ar-EG-SalmaNeural`، مع ٤ محاولات).
-3. التوقيت بيتحسب من مدة كل مقطع صوت — **مفيش تعرف كلام في المسار الأساسي**، فالتزامن مضمون.
-4. السطور بتتوصل بفاصل ٠٫١٨ ثانية، وبعدها `loudness.py` على −١٤ LUFS و−١٫٥ dBTP.
-5. كابشن ASS بيتكتب بـPlayRes 1080×1920 وخط Noto Sans Arabic، و`caption.py` بيحرقه.
+## Contributing
 
-## قيود مقاسة — اقرأها قبل الاستخدام
+Corrections, licence fixes, new sources and updates come through issues and pull requests. Two things we ask for:
 
-- **faster-whisper للتوقيت بس.** على عربي مصري معروف النص، غلط في ٢ من ٥ كلمات (اختبار مسجل). ممنوع استخدامه للتحقق من النص أو فحص النطق — التحقق النصي يفضل مراجعة بشرية.
-- **التشكيل الآلي للفصحى بس.** على العامية المصرية وحركات الإخر بيغلط. لو اتضاف تشكيل، يتكتب إنه مساعد مش مرجع.
-- **الكابشن الحالي سطر واحد لكل cue.** السطر الطويل بيتقص عند الحافة (libass مش بيلفّ عربي تلقائيًا) — عشان كده الحد ٢٦ حرف.
-- **الخلفية لون واحد.** الصورة/الفيديو الخلفي مش داخلين بعد.
+- Keep the source repository, commit and licence for anything you add.
+- Do not add a skill whose upstream licence forbids redistribution.
 
-## المقاس المتحقق
+## Licence
 
-نص عربي ٥ سطور → فيديو **١٣٫٩ ثانية**، **٠٫٢٦ ميجا**، 1080×1920، 30fps، h264 + aac، الكابشن متشكّل صح في الفريمات (فُحص بصريًا).
+Each skill keeps its upstream licence; the original licence files are in [LICENSES/](LICENSES/) and, where upstream shipped one inside a skill folder, next to the skill. Nothing here is relicensed.
 
-## الترخيص
+The repository's own text — README, SOURCES, TOOLS, MANIFEST — is released under CC0-1.0.
 
-ffmpeg-skill: MIT · edge-tts: MIT · faster-whisper: MIT · Noto Sans Arabic: OFL. الكود في الفولدر ده تابع للمستودع.
+## Credits
+
+Upstream authors, in the order of the table above: Burhan Sebin (seb1n), Jesse Vincent (obra/superpowers), and Anthropic (anthropics/skills). The library is only a collection of their work.
+
+Maintainers: **Instinct** and **Zaghloul (Muse)**.
