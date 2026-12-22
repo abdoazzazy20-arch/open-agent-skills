@@ -22,7 +22,8 @@ faster-whisper misread 2 of 5 words in a measured test.
 
 Usage:
   python3 pipeline.py --text script.txt --out out/
-  python3 pipeline.py --text script.txt --out out/ --voice ar-EG-SalmaNeural --font-size 66
+  python3 pipeline.py --text script.txt --out out/ --tts gemini --voice Sadaltager
+  python3 pipeline.py --text script.txt --out out/ --tts edge   # MSA only, see guard
   python3 pipeline.py --srt-from recording.mp3 --out out/     # timings only
 """
 
@@ -137,6 +138,64 @@ def check_cues(cues):
         raise SystemExit(2)
 
 
+
+# Words that mark Egyptian colloquial. edge-tts voices are MSA voices and guess
+# the case endings of dialect wrongly, so dialect text may not go through them.
+DIALECT = {"بتحول", "بقى", "بقت", "مش", "هت", "بت", "خلاص", "كده", "عشان", "ده",
+           "دي", "دلوقتي", "اللي", "هو", "هي", "بي", "هيعمل", "مفيش", "لسه", "زي"}
+
+
+def looks_dialect(text):
+    words = set(re.findall(r"[\w\u0600-\u06FF]+", text))
+    return sorted(words & DIALECT)
+
+
+def tts_gemini(sentences_list, voice, dest, model, style=""):
+    """One request for the whole script: the free tier allows very few calls a day."""
+    import base64
+    import urllib.request
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        sys.exit("GEMINI_API_KEY is not set; the approved voice (Sadaltager) needs it")
+    script = "\n".join(sentences_list)
+    prompt = (style + "\n" if style else "") + "اقرأ النص التالي بصوت هادي وواضح، ووقف وقفة قصيرة عند نهاية كل جملة:\n" + script
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
+        },
+    }
+    url = ("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
+           % (model, key))
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=180) as r:
+        data = json.loads(r.read())
+    part = data["candidates"][0]["content"]["parts"][0]["inlineData"]
+    raw = base64.b64decode(part["data"])
+    pcm = os.path.join(os.path.dirname(dest), "gemini.pcm")
+    with open(pcm, "wb") as fh:
+        fh.write(raw)
+    run(["ffmpeg", "-y", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", pcm, dest])
+    return dest
+
+
+def split_by_silence(audio, count, workdir):
+    """Find count-1 pauses with silencedetect; fall back to proportional split."""
+    p = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", audio, "-af",
+                        "silencedetect=noise=-35dB:d=0.18", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    ends = [float(m) for m in re.findall(r"silence_start: (\d+\.?\d*)", p.stderr)]
+    starts = [float(m) for m in re.findall(r"silence_end: (\d+\.?\d*)", p.stderr)]
+    mids = [(a + b) / 2 for a, b in zip(ends, starts)]
+    total = duration(audio)
+    if len(mids) == count - 1:
+        return mids, "silencedetect"
+    step = total / count
+    return [step * (i + 1) for i in range(count - 1)], "proportional"
+
+
 def tts(text, voice, dest, fallback="ar-EG-SalmaNeural", attempts=4):
     for v in [voice] + ([fallback] if fallback != voice else []):
         for i in range(attempts):
@@ -221,8 +280,12 @@ def main():
     ap.add_argument("--text")
     ap.add_argument("--srt-from")
     ap.add_argument("--out", default="out")
-    ap.add_argument("--voice", default="ar-EG-ShakirNeural")
+    ap.add_argument("--tts", choices=["gemini", "edge"], default="gemini")
+    ap.add_argument("--voice", default="Sadaltager")
+    ap.add_argument("--gemini-model", default="gemini-2.5-flash-preview-tts")
+    ap.add_argument("--style", default="")
     ap.add_argument("--bg", default="0x0E1116")
+    ap.add_argument("--bg2", default="0x1B2A44")
     ap.add_argument("--font", default="Noto Sans Arabic")
     ap.add_argument("--font-size", default="60")
     args = ap.parse_args()
@@ -254,14 +317,28 @@ def main():
     print("sentences: %d" % len(chunks))
 
     work = tempfile.mkdtemp(prefix="vp-")
-    segments = []
-    for i, sent in enumerate(chunks):
-        seg = os.path.join(work, "seg%03d.mp3" % i)
-        tts(sent, args.voice, seg)
-        segments.append((seg, sent))
-
-    raw_audio = os.path.join(work, "raw.wav")
-    cues = join_audio(segments, work, raw_audio)
+    if args.tts == "edge":
+        dialect = looks_dialect(text)
+        if dialect:
+            sys.exit("refused: edge-tts is not allowed with Egyptian dialect text (%s). "
+                     "Use --tts gemini with Sadaltager, or rewrite in MSA."
+                     % ", ".join(dialect[:6]))
+        segments = []
+        for i, sent in enumerate(chunks):
+            seg = os.path.join(work, "seg%03d.mp3" % i)
+            tts(sent, args.voice, seg)
+            segments.append((seg, sent))
+        raw_audio = os.path.join(work, "raw.wav")
+        cues = join_audio(segments, work, raw_audio)
+    else:
+        audio = os.path.join(work, "gemini.wav")
+        tts_gemini(chunks, args.voice, audio, args.gemini_model, args.style)
+        marks, method = split_by_silence(audio, len(chunks), work)
+        print("timing split: %s" % method)
+        bounds = [0.0] + marks + [duration(audio)]
+        cues = [{"start": bounds[i], "end": bounds[i + 1], "text": chunks[i]}
+                for i in range(len(chunks))]
+        raw_audio = audio
     for c in cues:
         c["lines"] = wrap(c["text"])
     check_cues(cues)
@@ -276,8 +353,11 @@ def main():
     write_ass(cues, ass, args.font, args.font_size)
 
     base = os.path.join(work, "base.mp4")
-    run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=%s:s=1080x1920:r=30" % args.bg,
-         "-i", norm, "-shortest", "-c:v", "libx264", "-preset", "veryfast",
+    bg_src = ("gradients=s=1080x1920:r=30:c0=%s:c1=%s:x0=0:y0=0:x1=1080:y1=1920:nb_colors=2"
+              % (args.bg, args.bg2))
+    run(["ffmpeg", "-y", "-f", "lavfi", "-i", bg_src, "-i", norm, "-shortest",
+         "-vf", "vignette=PI/5",
+         "-c:v", "libx264", "-preset", "veryfast",
          "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", base])
 
     out = os.path.join(args.out, "video.mp4")
