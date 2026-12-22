@@ -1,0 +1,54 @@
+name: alphacode-smoke
+
+# Proves AlphaCode actually runs here, on a pinned version, on every push that
+# touches this tool. It is not a description of the tool; it executes it.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [tools/alphacode]
+    paths:
+      - 'tools/alphacode/**'
+      - '.github/workflows/alphacode-smoke.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Guard - no secrets in the tree
+        run: bash tools/alphacode/check-no-secrets.sh
+
+      - name: Install AlphaCode (pinned, checksum verified)
+        run: |
+          set -euo pipefail
+          ALPHACODE_PREFIX="$HOME/.local" bash tools/alphacode/install.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Version
+        run: alphacode --version
+
+      - name: Doctor
+        run: |
+          set -euo pipefail
+          alphacode doctor > "$RUNNER_TEMP/doctor.txt" 2>&1
+          tail -25 "$RUNNER_TEMP/doctor.txt"
+
+      - name: Real task on the free provider
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/work"
+          mkdir -p "$work"
+          cd "$work"
+          alphacode run "Create a file hello.py that prints the result of 6*7 and then run it" --no-update | tee out.txt
+          test -f hello.py
+          grep -q "42" out.txt
+          echo "task ok: hello.py created and 42 printed"
+
+      - name: Usage
+        run: alphacode usage || true
