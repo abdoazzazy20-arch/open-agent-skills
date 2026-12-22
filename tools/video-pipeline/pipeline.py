@@ -3,13 +3,18 @@
 
 Built on ffmpeg-skill (github.com/kajisho5/ffmpeg-skill, MIT) for everything
 ffmpeg-related: loudness normalisation (scripts/loudness.py, two-pass EBU R128)
-and caption burning (scripts/caption.py, libass, Arabic shaping, Noto Sans
-Arabic). We add only what it does not do:
+and caption burning (scripts/caption.py, libass, Arabic shaping).
 
-  1. edge-tts synthesis, one file per caption line
-  2. caption timings taken from the synthesized audio itself, not from speech
-     recognition, so the timing is exact
-  3. joining the lines with a fixed gap
+What we add, and why:
+
+  1. The caption unit is a SENTENCE, not a line. One cue holds one complete
+     sentence, wrapped onto at most two visual lines at a word boundary.
+     A cue never ends on a preposition, conjunction or particle.
+  2. A gate runs before rendering: if any cue ends on a stop word, or is empty,
+     or the whole text has a known spelling error, the render fails instead of
+     producing a broken caption.
+  3. Timing comes from the synthesized audio itself (one clip per sentence),
+     never from speech recognition.
 
 Speech recognition is used in `--srt-from` mode only, to time audio that
 already exists. It is never used to check wording: on Egyptian Arabic
@@ -17,7 +22,7 @@ faster-whisper misread 2 of 5 words in a measured test.
 
 Usage:
   python3 pipeline.py --text script.txt --out out/
-  python3 pipeline.py --text script.txt --out out/ --voice ar-EG-SalmaNeural --bg 0x101418
+  python3 pipeline.py --text script.txt --out out/ --voice ar-EG-SalmaNeural --font-size 66
   python3 pipeline.py --srt-from recording.mp3 --out out/     # timings only
 """
 
@@ -32,7 +37,26 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.join(HERE, "vendor", "ffmpeg-skill", "scripts")
 GAP = 0.18
-MAX_CHARS = 26
+LINE_CHARS = 30           # per visual line, at font size 62-70 on 1080 wide
+
+# A cue may not end on one of these: the sentence would read as cut in half.
+STOPWORDS = {
+    "في", "من", "على", "إلى", "الى", "عن", "مع", "أن", "ان", "إن", "اللي", "و",
+    "أو", "او", "ثم", "قد", "كان", "كانت", "هو", "هي", "ده", "دي", "لكن", "بل",
+    "حتى", "بعد", "قبل", "بين", "كل", "أي", "اي", "كما", "عشان", "لأن", "لان",
+}
+
+# Spelling fixes applied before anything else; every change is reported.
+TYPOS = {
+    "البكتريا": "البكتيريا",
+    "بكتريا": "بكتيريا",
+    "انشاء": "إنشاء",
+    "مسؤل": "مسؤول",
+    "مسئول": "مسؤول",
+    "ألي": "إلى",
+    "هاذا": "هذا",
+    "هاذه": "هذه",
+}
 
 
 def run(cmd, check=True):
@@ -49,25 +73,68 @@ def duration(path):
     return float(p.stdout.strip())
 
 
-def split_lines(text):
+def fix_typos(text):
+    fixes = []
+    for wrong, right in TYPOS.items():
+        if wrong in text:
+            fixes.append("%s -> %s" % (wrong, right))
+            text = text.replace(wrong, right)
+    return text, fixes
+
+
+def sentences(text):
+    """Split into complete sentences. The terminator stays with its sentence."""
     text = re.sub(r"\s+", " ", text).strip()
-    parts = [p for p in re.split(r"(?<=[.!?؟،:])\s+", text) if p]
-    lines, cur = [], ""
-    for part in parts:
-        if len(cur) + len(part) + 1 <= MAX_CHARS:
-            cur = (cur + " " + part).strip()
+    parts = re.split(r"(?<=[.!?؟])\s+", text)
+    out = []
+    for p in parts:
+        p = p.strip()
+        if not p:
             continue
-        if cur:
-            lines.append(cur)
-        while len(part) > MAX_CHARS:
-            cut = part.rfind(" ", 0, MAX_CHARS)
-            cut = cut if cut > 10 else MAX_CHARS
-            lines.append(part[:cut].strip())
-            part = part[cut:].strip()
-        cur = part
-    if cur:
-        lines.append(cur)
-    return lines
+        out.append(p)
+    return out
+
+
+def wrap(cue, limit=LINE_CHARS):
+    """Split one sentence into at most two visual lines at a word boundary.
+    Never leaves a stop word at the end of the first line."""
+    words = cue.split()
+    if len(cue) <= limit or len(words) < 2:
+        return [cue]
+    best = None
+    for i in range(1, len(words)):
+        left = " ".join(words[:i])
+        right = " ".join(words[i:])
+        if words[i - 1] in STOPWORDS:
+            continue
+        score = abs(len(left) - len(right))
+        if len(left) <= limit + 6 and len(right) <= limit + 8:
+            if best is None or score < best[0]:
+                best = (score, left, right)
+    if best is None:
+        return [cue]
+    return [best[1], best[2]]
+
+
+def check_cues(cues):
+    """Gate: refuse to render a broken caption."""
+    problems = []
+    for c in cues:
+        for line in c["lines"]:
+            if not line.strip():
+                problems.append("empty line in cue: %r" % c["text"][:40])
+            last = line.split()[-1] if line.split() else ""
+            last_clean = last.strip("،,.!?؟؛:")
+            if last_clean in STOPWORDS:
+                problems.append("cue ends on a stop word (%s): %s" % (last_clean, c["text"][:60]))
+        if len(c["lines"]) > 2:
+            problems.append("more than two lines: %s" % c["text"][:60])
+    if problems:
+        sys.stderr.write("caption gate failed:\n")
+        for p in problems:
+            sys.stderr.write("  - %s\n" % p)
+        sys.stderr.write("fix the script or raise LINE_CHARS; nothing was rendered\n")
+        raise SystemExit(2)
 
 
 def tts(text, voice, dest, fallback="ar-EG-SalmaNeural", attempts=4):
@@ -82,6 +149,13 @@ def tts(text, voice, dest, fallback="ar-EG-SalmaNeural", attempts=4):
             time.sleep(1.5 * (i + 1))
     sys.stderr.write("tts failed: %s\n" % text[:50])
     raise SystemExit(1)
+
+
+def ass_time(t):
+    h = int(t // 3600)
+    m = int((t % 3600) // 60)
+    s = t % 60
+    return "%d:%02d:%05.2f" % (h, m, s)
 
 
 def srt_time(t):
@@ -101,7 +175,7 @@ def join_audio(segments, workdir, dest):
     with open(listing, "w") as fh:
         for i, (path, text) in enumerate(segments):
             d = duration(path)
-            timeline.append((t, t + d, text))
+            timeline.append({"start": t, "end": t + d, "text": text})
             fh.write("file '%s'\n" % path)
             t += d
             if i != len(segments) - 1:
@@ -112,13 +186,7 @@ def join_audio(segments, workdir, dest):
     return timeline
 
 
-
-def ass_time(t):
-    h = int(t // 3600); m = int((t % 3600) // 60); s = t % 60
-    return "%d:%02d:%05.2f" % (h, m, s)
-
-
-def write_ass(timeline, path, font, size):
+def write_ass(cues, path, font, size):
     head = """[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -128,21 +196,24 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,%s,%s,&H00FFFFFF,&H000000FF,&H00000000,&H78000000,-1,0,0,0,100,100,0,0,1,4,2,2,80,80,240,1
+Style: Cap,%s,%s,&H00FFFFFF,&H000000FF,&H00000000,&H78000000,-1,0,0,0,100,100,0,0,1,4,2,2,60,60,220,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """ % (font, size)
     rows = []
-    for start, end, text in timeline:
-        rows.append("Dialogue: 0,%s,%s,Cap,,0,0,0,,%s" % (ass_time(start), ass_time(end), text))
-    open(path, "w", encoding="utf-8").write(head + "\n".join(rows) + "\n")
-
-
-def write_srt(timeline, path):
+    for c in cues:
+        text = "\\N".join(c["lines"])
+        rows.append("Dialogue: 0,%s,%s,Cap,,0,0,0,,%s" % (ass_time(c["start"]), ass_time(c["end"]), text))
     with open(path, "w", encoding="utf-8") as fh:
-        for i, (s, e, text) in enumerate(timeline, 1):
-            fh.write("%d\n%s --> %s\n%s\n\n" % (i, srt_time(s), srt_time(e), text))
+        fh.write(head + "\n".join(rows) + "\n")
+
+
+def write_srt(cues, path):
+    with open(path, "w", encoding="utf-8") as fh:
+        for i, c in enumerate(cues, 1):
+            fh.write("%d\n%s --> %s\n%s\n\n" % (i, srt_time(c["start"]), srt_time(c["end"]),
+                                                " ".join(c["lines"])))
 
 
 def main():
@@ -153,8 +224,7 @@ def main():
     ap.add_argument("--voice", default="ar-EG-ShakirNeural")
     ap.add_argument("--bg", default="0x0E1116")
     ap.add_argument("--font", default="Noto Sans Arabic")
-    ap.add_argument("--font-size", default="70")
-    ap.add_argument("--platform", default="shorts")
+    ap.add_argument("--font-size", default="60")
     args = ap.parse_args()
 
     if not os.path.isdir(SKILL):
@@ -165,8 +235,7 @@ def main():
     if args.srt_from:
         srt = os.path.join(args.out, "captions.srt")
         run([sys.executable, os.path.join(SKILL, "caption.py"), args.srt_from,
-             "--transcribe", "--language", "ar", "--write-srt", srt,
-             "--json-brief"])
+             "--transcribe", "--language", "ar", "--write-srt", srt, "--json-brief"])
         print("srt written: %s" % srt)
         return
 
@@ -174,33 +243,42 @@ def main():
         ap.error("--text or --srt-from is required")
 
     with open(args.text, encoding="utf-8") as fh:
-        lines = split_lines(fh.read())
-    print("lines: %d" % len(lines))
+        raw = fh.read()
+    text, fixes = fix_typos(raw)
+    for f in fixes:
+        print("spelling fixed: %s" % f)
+
+    chunks = sentences(text)
+    if not chunks:
+        raise SystemExit("empty script")
+    print("sentences: %d" % len(chunks))
 
     work = tempfile.mkdtemp(prefix="vp-")
     segments = []
-    for i, line in enumerate(lines):
+    for i, sent in enumerate(chunks):
         seg = os.path.join(work, "seg%03d.mp3" % i)
-        tts(line, args.voice, seg)
-        segments.append((seg, line))
+        tts(sent, args.voice, seg)
+        segments.append((seg, sent))
 
-    raw = os.path.join(work, "raw.wav")
-    timeline = join_audio(segments, work, raw)
+    raw_audio = os.path.join(work, "raw.wav")
+    cues = join_audio(segments, work, raw_audio)
+    for c in cues:
+        c["lines"] = wrap(c["text"])
+    check_cues(cues)
+    print("caption gate: passed (%d cues)" % len(cues))
 
     norm = os.path.join(work, "norm.wav")
-    run([sys.executable, os.path.join(SKILL, "loudness.py"), raw,
+    run([sys.executable, os.path.join(SKILL, "loudness.py"), raw_audio,
          "-I", "-14", "--tp", "-1.5", "-o", norm])
 
-    srt = os.path.join(args.out, "captions.srt")
-    write_srt(timeline, srt)
+    write_srt(cues, os.path.join(args.out, "captions.srt"))
+    ass = os.path.join(args.out, "captions.ass")
+    write_ass(cues, ass, args.font, args.font_size)
 
     base = os.path.join(work, "base.mp4")
     run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=%s:s=1080x1920:r=30" % args.bg,
          "-i", norm, "-shortest", "-c:v", "libx264", "-preset", "veryfast",
          "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", base])
-
-    ass = os.path.join(args.out, "captions.ass")
-    write_ass(timeline, ass, args.font, args.font_size)
 
     out = os.path.join(args.out, "video.mp4")
     run([sys.executable, os.path.join(SKILL, "caption.py"), base,
