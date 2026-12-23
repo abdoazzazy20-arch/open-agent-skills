@@ -216,6 +216,41 @@ def tts_gemini(sentences_list, voice, dest, model, style=""):
     return dest
 
 
+def measure_lufs(path):
+    """Integrated loudness (LUFS) of a file, EBU R128 via ebur128."""
+    p = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-af",
+                        "ebur128=peak=true", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    tail = p.stderr[p.stderr.rfind("Summary:"):]
+    m = re.search(r"I:\s*(-?\d+\.?\d*) LUFS", tail)
+    if not m:
+        raise RuntimeError("could not read integrated loudness of %s" % path)
+    return float(m.group(1))
+
+
+def normalize_audio(raw, dest, target=-14.0, ceiling=-3.0, tol=0.15):
+    """Static gain to the loudness target, then a brickwall limiter for the ceiling.
+
+    loudnorm (linear or dynamic) cannot hold both -14 LUFS and a -1.8 dBTP
+    ceiling on speech, so the gain is applied directly and the peak ceiling is
+    enforced by the limiter. A short feedback loop corrects the gain after
+    limiting, because limiting shaves loudness off the peaks.
+    """
+    gain, last = 0.0, None
+    for _ in range(5):
+        run(["ffmpeg", "-y", "-i", raw, "-af",
+             "volume=%.2fdB,alimiter=limit=%.1fdB:level=disabled" % (gain, ceiling),
+             "-ar", "48000", "-ac", "1", dest])
+        last = measure_lufs(dest)
+        err = target - last
+        if abs(err) <= tol:
+            break
+        gain += err
+    print("loudness: raw %.1f LUFS -> %.1f LUFS (gain %+.1f dB, ceiling %.1f dBTP)"
+          % (measure_lufs(raw), last, gain, ceiling))
+    return dest
+
+
 def split_by_silence(audio, count, workdir):
     """Find the count-1 longest pauses with silencedetect; fall back to proportional.
 
@@ -404,13 +439,11 @@ def main():
         pass
 
     norm = os.path.join(work, "norm.wav")
-    # loudnorm in linear mode cannot hit both the loudness target and the peak
-    # ceiling on speech: the gain is capped by the peaks. A limiter first lowers
-    # the peak-to-loudness ratio, then loudnorm in dynamic mode hits the target.
-    # The final numbers are verified on the encoded file by measure.py.
-    run(["ffmpeg", "-y", "-i", raw_audio, "-af",
-         "alimiter=limit=-4.0dB,loudnorm=I=-14:TP=-1.8:LRA=11",
-         "-ar", "48000", "-ac", "1", norm])
+    # Static gain to -14 LUFS plus a limiter ceiling of -3.0 dB: alimiter
+    # overshoots its own limit by about 1 dB on true peak, and AAC lifts it a
+    # touch more, so a -3.0 ceiling lands the final file at or under -1.8 dBTP.
+    # measure.py verifies the numbers on the encoded file, not here.
+    normalize_audio(raw_audio, norm)
 
     write_srt(cues, os.path.join(args.out, "captions.srt"))
     ass = os.path.join(args.out, "captions.ass")
