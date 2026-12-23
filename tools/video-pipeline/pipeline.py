@@ -28,8 +28,10 @@ Usage:
 """
 
 import argparse
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -150,6 +152,39 @@ def looks_dialect(text):
     return sorted(words & DIALECT)
 
 
+
+def tts_webhook(sentences_list, dest, url, style=""):
+    """Call the n8n Gemini TTS webhook: text in, audio out, no key needed here.
+
+    The workflow holds the key inside n8n. One request per script; the node has a
+    120s timeout, so long scripts must be split by the caller.
+    """
+    import urllib.request
+    payload = {"text": " ".join(sentences_list)}
+    if style:
+        payload["style"] = style
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(),
+                                 headers={"Content-Type": "application/json"})
+    last = None
+    data = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=180) as r:
+                data = r.read()
+            break
+        except Exception as e:                      # 500 / timeout / reset
+            last = e
+            sys.stderr.write("tts webhook attempt %d failed: %s\n" % (attempt + 1, e))
+            time.sleep(5 * (attempt + 1))
+    if data is None:
+        sys.exit("tts webhook failed after 3 attempts: %s" % last)
+    tmp = dest + ".src"
+    with open(tmp, "wb") as fh:
+        fh.write(data)
+    run(["ffmpeg", "-y", "-i", tmp, "-ar", "48000", "-ac", "1", dest])
+    return dest
+
+
 def tts_gemini(sentences_list, voice, dest, model, style=""):
     """One request for the whole script: the free tier allows very few calls a day."""
     import base64
@@ -182,18 +217,23 @@ def tts_gemini(sentences_list, voice, dest, model, style=""):
 
 
 def split_by_silence(audio, count, workdir):
-    """Find count-1 pauses with silencedetect; fall back to proportional split."""
+    """Find the count-1 longest pauses with silencedetect; fall back to proportional.
+
+    A TTS engine does not always pause exactly where a sentence ends, so we take
+    the longest silences rather than requiring the exact number.
+    """
     p = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", audio, "-af",
-                        "silencedetect=noise=-35dB:d=0.18", "-f", "null", "-"],
+                        "silencedetect=noise=-32dB:d=0.12", "-f", "null", "-"],
                        capture_output=True, text=True)
-    ends = [float(m) for m in re.findall(r"silence_start: (\d+\.?\d*)", p.stderr)]
-    starts = [float(m) for m in re.findall(r"silence_end: (\d+\.?\d*)", p.stderr)]
-    mids = [(a + b) / 2 for a, b in zip(ends, starts)]
+    starts = [float(m) for m in re.findall(r"silence_start: (-?\d+\.?\d*)", p.stderr)]
+    ends = [float(m) for m in re.findall(r"silence_end: (\d+\.?\d*)", p.stderr)]
+    gaps = [(b - a, a, b) for a, b in zip(starts, ends) if b > a]
     total = duration(audio)
-    if len(mids) == count - 1:
-        return mids, "silencedetect"
+    if len(gaps) >= count - 1 and count > 1:
+        chosen = sorted(sorted(gaps, key=lambda g: -g[0])[:count - 1], key=lambda g: g[1])
+        return [(a + b) / 2 for _, a, b in chosen], "silencedetect(longest %d)" % (count - 1)
     step = total / count
-    return [step * (i + 1) for i in range(count - 1)], "proportional"
+    return [step * (i + 1) for i in range(count - 1)], "proportional(fallback)"
 
 
 def tts(text, voice, dest, fallback="ar-EG-SalmaNeural", attempts=4):
@@ -280,7 +320,9 @@ def main():
     ap.add_argument("--text")
     ap.add_argument("--srt-from")
     ap.add_argument("--out", default="out")
-    ap.add_argument("--tts", choices=["gemini", "edge"], default="gemini")
+    ap.add_argument("--tts", choices=["webhook", "gemini", "edge"], default="webhook")
+    ap.add_argument("--audio", help="reuse an existing voice WAV and skip synthesis")
+    ap.add_argument("--tts-url", default="https://n8n-azazi.denmarkeast.cloudapp.azure.com/webhook/gemini-tts")
     ap.add_argument("--voice", default="Sadaltager")
     ap.add_argument("--gemini-model", default="gemini-2.5-flash-preview-tts")
     ap.add_argument("--style", default="")
@@ -317,7 +359,16 @@ def main():
     print("sentences: %d" % len(chunks))
 
     work = tempfile.mkdtemp(prefix="vp-")
-    if args.tts == "edge":
+    if args.audio:
+        audio = os.path.join(work, "reuse.wav")
+        run(["ffmpeg", "-y", "-i", args.audio, "-ar", "48000", "-ac", "1", audio])
+        marks, method = split_by_silence(audio, len(chunks), work)
+        print("timing split: %s" % method)
+        bounds = [0.0] + marks + [duration(audio)]
+        cues = [{"start": bounds[i], "end": bounds[i + 1], "text": chunks[i]}
+                for i in range(len(chunks))]
+        raw_audio = audio
+    elif args.tts == "edge":
         dialect = looks_dialect(text)
         if dialect:
             sys.exit("refused: edge-tts is not allowed with Egyptian dialect text (%s). "
@@ -332,7 +383,10 @@ def main():
         cues = join_audio(segments, work, raw_audio)
     else:
         audio = os.path.join(work, "gemini.wav")
-        tts_gemini(chunks, args.voice, audio, args.gemini_model, args.style)
+        if args.tts == "webhook":
+            tts_webhook(chunks, audio, args.tts_url, args.style)
+        else:
+            tts_gemini(chunks, args.voice, audio, args.gemini_model, args.style)
         marks, method = split_by_silence(audio, len(chunks), work)
         print("timing split: %s" % method)
         bounds = [0.0] + marks + [duration(audio)]
@@ -344,9 +398,19 @@ def main():
     check_cues(cues)
     print("caption gate: passed (%d cues)" % len(cues))
 
+    try:
+        shutil.copyfile(raw_audio, os.path.join(args.out, "voice.wav"))
+    except Exception:
+        pass
+
     norm = os.path.join(work, "norm.wav")
-    run([sys.executable, os.path.join(SKILL, "loudness.py"), raw_audio,
-         "-I", "-14", "--tp", "-1.5", "-o", norm])
+    # loudnorm in linear mode cannot hit both the loudness target and the peak
+    # ceiling on speech: the gain is capped by the peaks. A limiter first lowers
+    # the peak-to-loudness ratio, then loudnorm in dynamic mode hits the target.
+    # The final numbers are verified on the encoded file by measure.py.
+    run(["ffmpeg", "-y", "-i", raw_audio, "-af",
+         "alimiter=limit=-4.0dB,loudnorm=I=-14:TP=-1.8:LRA=11",
+         "-ar", "48000", "-ac", "1", norm])
 
     write_srt(cues, os.path.join(args.out, "captions.srt"))
     ass = os.path.join(args.out, "captions.ass")
