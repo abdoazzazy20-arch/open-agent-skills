@@ -27,6 +27,10 @@ check "$TMP/out.md" "الرقم ١٢٣٤٥ في الجدول"
 check "$TMP/out.md" "مقابل Pixel 9 سعر"
 check "$TMP/out.md" "Social Media 2026 النمو ٧٥% في"
 check "$TMP/out.md" "شيكارة MSH Supplies 25 كجم"
+check "$TMP/out.md" "وإيه الإجباري للـNFSA وإيه الاختياري"
+check "$TMP/out.md" "الجرعة بـ٢٤٥–٣٨٠ جنيه"
+check "$TMP/out.md" "مرجع (GDT) عالمي"
+check "$TMP/out.md" "العمود مش متســق"
 
 echo
 echo "== the raw conversion must still be reversed (or the test proves nothing)"

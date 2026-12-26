@@ -7,6 +7,7 @@ that, so `ar_md.py` can be tested against the real defect instead of a plan.
 
 Usage:  python3 make_broken_pdf.py OUT.pdf
 """
+import re
 import sys
 
 from reportlab.pdfbase import pdfmetrics
@@ -22,20 +23,54 @@ LOGICAL = [
     "مقابل Pixel 9 سعر",
     "Social Media 2026 النمو ٧٥% في",
     "شيكارة MSH Supplies 25 كجم",
+    # shapes taken from the real Sanad PDF (see README):
+    "وإيه الإجباري للـNFSA وإيه الاختياري",   # latin abbreviation glued to an Arabic prefix
+    "الجرعة بـ٢٤٥–٣٨٠ جنيه",                  # Arabic-Indic number between two dashes, glued prefix
+    "مرجع (GDT) عالمي",                        # brackets stored mirrored: ")GDT("
+    "العمود مش متســق",                        # kashida (tatweel) inside the word
 ]
+
+AR_LETTERS = re.compile(r"[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF]")
+LATIN_RUN = re.compile(r"[A-Za-z0-9\u0660-\u0669\u06F0-\u06F9][A-Za-z0-9\u0660-\u0669\u06F0-\u06F9.%+/\-\u2013_@]*")
+BRACKET_MIRROR = str.maketrans("()[]{}<>«»", ")(][}{><»«")
+
+
+def reverse_core(core):
+    runs, pos = [], 0
+    for m in LATIN_RUN.finditer(core):
+        if m.start() > pos:
+            runs.append(("ar", core[pos:m.start()]))
+        runs.append(("ltr", m.group(0)))
+        pos = m.end()
+    if pos < len(core):
+        runs.append(("ar", core[pos:]))
+    return "".join(p.translate(BRACKET_MIRROR) if k == "ltr" else p[::-1]
+                   for k, p in reversed(runs))
+
+
+def flip_token(t):
+    if not AR_LETTERS.search(t):
+        return t
+    core, lead, trail = t, "", ""
+    while core and core[0] in '.,:;!?)]}"\'':
+        lead += core[0]; core = core[1:]
+    while core and core[-1] in '.,:;!?([{"\'':
+        trail = core[-1] + trail; core = core[:-1]
+    return trail + reverse_core(core) + lead
 
 
 def to_visual(logical):
-    """What a broken PDF stores: token order reversed, Arabic letters reversed.
+    """What a broken PDF stores: the same run model applied once.
 
-    A run of consecutive latin tokens (MSH Supplies, GDT 1,732) stays one unit
-    in its own order, exactly as Writer stored it in the real Sanad PDF.
-    """
-    import re
-    arabic = re.compile(r"[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF]")
+    The transform is its own inverse, so applying it to logical text gives the
+    stored (visual) order, and applying it again gives the logical text back.
+    Shapes it reproduces, all measured on the real Sanad PDF: token order
+    reversed, Arabic letters reversed, latin/number runs kept whole (NFSA,
+    245-380, 6-12), a latin run glued to an Arabic prefix stored first
+    (NFSAـلل), and brackets stored mirrored ()GDT( )."""
     units = []
     for tok in logical.split(" "):
-        if arabic.search(tok):
+        if AR_LETTERS.search(tok):
             units.append(("ar", [tok]))
         elif units and units[-1][0] == "ltr":
             units[-1][1].append(tok)
@@ -44,14 +79,9 @@ def to_visual(logical):
     out = []
     for kind, grp in reversed(units):
         if kind == "ltr":
-            out.extend(grp)
+            out.extend(t.translate(BRACKET_MIRROR) for t in grp)
         else:
-            for tok in grp:
-                out.append("".join(
-                    m.group(0)[::-1] if arabic.search(m.group(0)) else m.group(0)
-                    for m in re.finditer(
-                        r"[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF]+|[^\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF]+",
-                        tok)))
+            out.extend(flip_token(t) for t in grp)
     return " ".join(out)
 
 
@@ -69,8 +99,10 @@ def main():
     c.save()
     print("wrote", out)
     for line in LOGICAL:
+        stored = to_visual(line)
+        assert to_visual(stored) == line, f"transform is not its own inverse: {line!r}"
         print("logical:", line)
-        print("stored :", to_visual(line))
+        print("stored :", stored)
 
 
 if __name__ == "__main__":
