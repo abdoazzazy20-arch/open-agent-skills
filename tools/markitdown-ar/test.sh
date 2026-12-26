@@ -31,6 +31,13 @@ check "$TMP/out.md" "وإيه الإجباري للـNFSA وإيه الاختي�
 check "$TMP/out.md" "الجرعة بـ٢٤٥–٣٨٠ جنيه"
 check "$TMP/out.md" "مرجع (GDT) عالمي"
 check "$TMP/out.md" "العمود مش متســق"
+check "$TMP/out.md" "غاز (تعبئة خاملة) في المستودع وكمان هنا"
+if grep -q "(cid:" "$TMP/out.md"; then
+  echo "FAIL  a (cid:NN) artifact survived into the output"
+  fail=1
+else
+  echo "PASS  no (cid:NN) artifact in the output"
+fi
 
 echo
 echo "== the raw conversion must still be reversed (or the test proves nothing)"

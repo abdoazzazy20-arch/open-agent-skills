@@ -26,6 +26,11 @@ LATIN_DIGIT = re.compile(r'^[A-Za-z0-9@._:/%+\-–—()\[\]{}<>#&*+=|\'"\\,;!?�
 
 SKIP_FIX = ('.docx', '.pptx', '.xlsx')
 
+# A glyph the PDF font gives no Unicode mapping for comes out as "(cid:15)".
+# That is not text and not an order problem: drop it before any order fix and
+# say how many were dropped.
+CID = re.compile(r'\(cid:\d+\)')
+
 
 def reverse_core(core):
     """Reverse a token by runs: Arabic runs reverse char by char, Latin/number
@@ -105,8 +110,19 @@ def main():
     raw = subprocess.run([exe, src], capture_output=True, text=True)
     if raw.returncode != 0:
         sys.stderr.write(raw.stderr); sys.exit(raw.returncode)
+    text = raw.stdout
+    cids = len(CID.findall(text))
+    if cids:
+        kept = []
+        for line in text.split('\n'):
+            if CID.search(line):
+                line = re.sub(r'[ \t]{2,}', ' ', CID.sub('', line))
+            kept.append(line)
+        text = '\n'.join(kept)
+        sys.stderr.write('cid: removed %d artifact(s) - glyphs with no ToUnicode map\n' % cids)
+
     out = []
-    for line in raw.stdout.split('\n'):
+    for line in text.split('\n'):
         out.append(fix_line(line) if (do_fix and AR.search(line)) else line)
     text = '\n'.join(out)
     if dst:

@@ -28,10 +28,12 @@ LOGICAL = [
     "الجرعة بـ٢٤٥–٣٨٠ جنيه",                  # Arabic-Indic number between two dashes, glued prefix
     "مرجع (GDT) عالمي",                        # brackets stored mirrored: ")GDT("
     "العمود مش متســق",                        # kashida (tatweel) inside the word
+    "غاز (تعبئة خاملة)(cid:15) في المستودع وكمان (cid:3) هنا",  # glyphs with no ToUnicode map
 ]
 
 AR_LETTERS = re.compile(r"[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF]")
 LATIN_RUN = re.compile(r"[A-Za-z0-9\u0660-\u0669\u06F0-\u06F9][A-Za-z0-9\u0660-\u0669\u06F0-\u06F9.%+/\-\u2013_@]*")
+CID = re.compile(r"\(cid:\d+\)")
 BRACKET_MIRROR = str.maketrans("()[]{}<>«»", ")(][}{><»«")
 
 
@@ -68,6 +70,15 @@ def to_visual(logical):
     reversed, Arabic letters reversed, latin/number runs kept whole (NFSA,
     245-380, 6-12), a latin run glued to an Arabic prefix stored first
     (NFSAـلل), and brackets stored mirrored ()GDT( )."""
+    # A "(cid:NN)" artifact is not text: the extractor emits it verbatim, so the
+    # stored line keeps it whole. Swap it for a latin sentinel while flipping.
+    artifacts = []
+
+    def hide(m):
+        artifacts.append(m.group(0))
+        return "CIDSENT%dX" % (len(artifacts) - 1)
+
+    logical = CID.sub(hide, logical)
     units = []
     for tok in logical.split(" "):
         if AR_LETTERS.search(tok):
@@ -82,7 +93,10 @@ def to_visual(logical):
             out.extend(t.translate(BRACKET_MIRROR) for t in grp)
         else:
             out.extend(flip_token(t) for t in grp)
-    return " ".join(out)
+    stored = " ".join(out)
+    for i, a in enumerate(artifacts):
+        stored = stored.replace("CIDSENT%dX" % i, a)
+    return stored
 
 
 def main():
