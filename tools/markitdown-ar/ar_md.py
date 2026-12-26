@@ -19,6 +19,8 @@ AR_LETTERS = re.compile(r'[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF\u0750-\u077F\
 AR_DIGITS = re.compile(r'[\u0660-\u0669\u06F0-\u06F9]+')
 # A left-to-right run: latin letters and digits, plus the separators that live
 # inside a number or an identifier (245-380, 2.7-4.4, 13/8/2026, E966, WPC/D90).
+# Inside a stored LTR run the bracket glyphs are mirrored: ")GDT(" is "(GDT)".
+BRACKET_MIRROR = str.maketrans('()[]{}<>«»', ')(][}{><»«')
 LATIN_RUN = re.compile(r'[A-Za-z0-9\u0660-\u0669\u06F0-\u06F9][A-Za-z0-9\u0660-\u0669\u06F0-\u06F9.%+/\-\u2013_@]*')
 LATIN_DIGIT = re.compile(r'^[A-Za-z0-9@._:/%+\-–—()\[\]{}<>#&*+=|\'"\\,;!?…]+$')
 
@@ -39,7 +41,7 @@ def reverse_core(core):
         runs.append(('ar', core[pos:]))
     out = []
     for kind, part in reversed(runs):
-        out.append(part if kind == 'ltr' else part[::-1])
+        out.append(part.translate(BRACKET_MIRROR) if kind == 'ltr' else part[::-1])
     return ''.join(out)
 
 
@@ -74,7 +76,7 @@ def fix_line(line):
     out = []
     for kind, grp in reversed(units):
         if kind == 'ltr':
-            out.extend(grp)
+            out.extend(t.translate(BRACKET_MIRROR) for t in grp)
         else:
             out.extend(fix_token(t) for t in grp)
     return ' '.join(out)
