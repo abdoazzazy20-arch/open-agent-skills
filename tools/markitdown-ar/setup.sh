@@ -22,4 +22,4 @@ python3 ar_md.py --help >/dev/null
 echo "ar_md.py ok"
 
 echo
-echo "setup done. try:  python3 ar_md.py FILE.pdf -o FILE.md"
+echo "setup done. try:  python3 ar_md.py FILE.pdf OUT.md"
