@@ -17,25 +17,29 @@ AR_LETTERS = re.compile(r'[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF\u0750-\u077F\
 # left-to-right in the file, so they must NOT be reversed: 2026 was coming out
 # as 6202 and 75% as %57. They travel as one block, in their own order.
 AR_DIGITS = re.compile(r'[\u0660-\u0669\u06F0-\u06F9]+')
+# A left-to-right run: latin letters and digits, plus the separators that live
+# inside a number or an identifier (245-380, 2.7-4.4, 13/8/2026, E966, WPC/D90).
+LATIN_RUN = re.compile(r'[A-Za-z0-9\u0660-\u0669\u06F0-\u06F9][A-Za-z0-9\u0660-\u0669\u06F0-\u06F9.%+/\-\u2013_@]*')
 LATIN_DIGIT = re.compile(r'^[A-Za-z0-9@._:/%+\-–—()\[\]{}<>#&*+=|\'"\\,;!?…]+$')
 
 SKIP_FIX = ('.docx', '.pptx', '.xlsx')
 
 
 def reverse_core(core):
-    """Reverse a token, but keep every run of Arabic-Indic digits in its order."""
-    parts = []
+    """Reverse a token by runs: Arabic runs reverse char by char, Latin/number
+    runs (245-380, 6-12, E966, NFSA, 2026) keep their own order."""
+    runs = []
     pos = 0
-    for m in AR_DIGITS.finditer(core):
+    for m in LATIN_RUN.finditer(core):
         if m.start() > pos:
-            parts.append(core[pos:m.start()])
-        parts.append(m.group(0))
+            runs.append(('ar', core[pos:m.start()]))
+        runs.append(('ltr', m.group(0)))
         pos = m.end()
     if pos < len(core):
-        parts.append(core[pos:])
+        runs.append(('ar', core[pos:]))
     out = []
-    for part in reversed(parts):
-        out.append(part if AR_DIGITS.fullmatch(part) else part[::-1])
+    for kind, part in reversed(runs):
+        out.append(part if kind == 'ltr' else part[::-1])
     return ''.join(out)
 
 
@@ -49,15 +53,31 @@ def fix_token(t):
         lead += core[0]; core = core[1:]
     while core and core[-1] in '.,:;!?([{"\'':
         trail = core[-1] + trail; core = core[:-1]
-    return lead + reverse_core(core) + trail
+    # The stored token is in visual order, so leading punctuation is really the
+    # trailing punctuation of the logical token and vice versa: mirror them.
+    return trail + reverse_core(core) + lead
 
 
 def fix_line(line):
     if not AR_LETTERS.search(line):
         return line
-    toks = line.split(' ')
-    toks = [fix_token(t) for t in toks]
-    return ' '.join(reversed(toks))
+    # Units: a run of consecutive latin/number tokens stays one unit in its own
+    # order (MSH Supplies, GDT 1,732); every Arabic token is its own unit.
+    units = []
+    for t in line.split(' '):
+        if AR_LETTERS.search(t):
+            units.append(('ar', [t]))
+        elif units and units[-1][0] == 'ltr':
+            units[-1][1].append(t)
+        else:
+            units.append(('ltr', [t]))
+    out = []
+    for kind, grp in reversed(units):
+        if kind == 'ltr':
+            out.extend(grp)
+        else:
+            out.extend(fix_token(t) for t in grp)
+    return ' '.join(out)
 
 
 def main():

@@ -26,6 +26,7 @@ check "$TMP/out.md" "التقرير في العام ٢٠٢٦ للنسبة ٧٥%"
 check "$TMP/out.md" "الرقم ١٢٣٤٥ في الجدول"
 check "$TMP/out.md" "مقابل Pixel 9 سعر"
 check "$TMP/out.md" "Social Media 2026 النمو ٧٥% في"
+check "$TMP/out.md" "شيكارة MSH Supplies 25 كجم"
 
 echo
 echo "== the raw conversion must still be reversed (or the test proves nothing)"

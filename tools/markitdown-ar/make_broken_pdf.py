@@ -21,17 +21,37 @@ LOGICAL = [
     "الرقم ١٢٣٤٥ في الجدول",
     "مقابل Pixel 9 سعر",
     "Social Media 2026 النمو ٧٥% في",
+    "شيكارة MSH Supplies 25 كجم",
 ]
 
 
 def to_visual(logical):
-    """What a broken PDF stores: token order reversed, Arabic letters reversed."""
+    """What a broken PDF stores: token order reversed, Arabic letters reversed.
+
+    A run of consecutive latin tokens (MSH Supplies, GDT 1,732) stays one unit
+    in its own order, exactly as Writer stored it in the real Sanad PDF.
+    """
     import re
-    arabic = re.compile(r"[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF]+")
+    arabic = re.compile(r"[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF]")
+    units = []
+    for tok in logical.split(" "):
+        if arabic.search(tok):
+            units.append(("ar", [tok]))
+        elif units and units[-1][0] == "ltr":
+            units[-1][1].append(tok)
+        else:
+            units.append(("ltr", [tok]))
     out = []
-    for tok in reversed(logical.split(" ")):
-        out.append("".join(m.group(0)[::-1] if arabic.search(m.group(0)) else m.group(0)
-                           for m in re.finditer(r"[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF]+|[^\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF]+", tok)))
+    for kind, grp in reversed(units):
+        if kind == "ltr":
+            out.extend(grp)
+        else:
+            for tok in grp:
+                out.append("".join(
+                    m.group(0)[::-1] if arabic.search(m.group(0)) else m.group(0)
+                    for m in re.finditer(
+                        r"[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF]+|[^\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF]+",
+                        tok)))
     return " ".join(out)
 
 
