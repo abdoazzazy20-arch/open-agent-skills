@@ -18,7 +18,9 @@ FONT = "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf"
 LOGICAL = [
     "السلام عليكم ورحمة الله",
     "التقرير في العام ٢٠٢٦ للنسبة ٧٥%",
+    "الرقم ١٢٣٤٥ في الجدول",
     "مقابل Pixel 9 سعر",
+    "Social Media 2026 النمو ٧٥% في",
 ]
 
 

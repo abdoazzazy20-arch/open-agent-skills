@@ -1,15 +1,46 @@
 #!/usr/bin/env python3
 """MarkItDown wrapper that repairs reversed Arabic from PDFs.
 
-Usage: ar_md.py INPUT [OUTPUT]
+Usage: ar_md.py INPUT [OUTPUT] [--force-fix]
+
+The Arabic order fix runs on .pdf input only: DOCX / PPTX / XLSX already come
+out in logical order, so reversing them would corrupt good text. --force-fix
+applies it anyway, with a warning.
 """
 import re, sys, subprocess, os
 
 AR = re.compile(r'[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]')
+# Letters only: a token that carries no Arabic LETTER (just digits, %, a number)
+# is already in reading order and must pass through untouched.
+AR_LETTERS = re.compile(r'[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]')
+# Arabic-Indic digits (U+0660-0669) and extended ones (U+06F0-06F9) are written
+# left-to-right in the file, so they must NOT be reversed: 2026 was coming out
+# as 6202 and 75% as %57. They travel as one block, in their own order.
+AR_DIGITS = re.compile(r'[\u0660-\u0669\u06F0-\u06F9]+')
 LATIN_DIGIT = re.compile(r'^[A-Za-z0-9@._:/%+\-–—()\[\]{}<>#&*+=|\'"\\,;!?…]+$')
 
+SKIP_FIX = ('.docx', '.pptx', '.xlsx')
+
+
+def reverse_core(core):
+    """Reverse a token, but keep every run of Arabic-Indic digits in its order."""
+    parts = []
+    pos = 0
+    for m in AR_DIGITS.finditer(core):
+        if m.start() > pos:
+            parts.append(core[pos:m.start()])
+        parts.append(m.group(0))
+        pos = m.end()
+    if pos < len(core):
+        parts.append(core[pos:])
+    out = []
+    for part in reversed(parts):
+        out.append(part if AR_DIGITS.fullmatch(part) else part[::-1])
+    return ''.join(out)
+
+
 def fix_token(t):
-    if not AR.search(t):
+    if not AR_LETTERS.search(t):
         return t                      # pure latin / digits / punctuation: keep order
     core = t
     lead = ''
@@ -18,27 +49,43 @@ def fix_token(t):
         lead += core[0]; core = core[1:]
     while core and core[-1] in '.,:;!?([{"\'':
         trail = core[-1] + trail; core = core[:-1]
-    return lead + core[::-1] + trail
+    return lead + reverse_core(core) + trail
+
 
 def fix_line(line):
-    if not AR.search(line):
+    if not AR_LETTERS.search(line):
         return line
     toks = line.split(' ')
     toks = [fix_token(t) for t in toks]
     return ' '.join(reversed(toks))
 
+
 def main():
-    if len(sys.argv) < 2:
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    force = '--force-fix' in sys.argv[1:]
+    if not args:
         print(__doc__); sys.exit(1)
-    src = sys.argv[1]
-    dst = sys.argv[2] if len(sys.argv) > 2 else None
+    src = args[0]
+    dst = args[1] if len(args) > 1 else None
+
+    ext = os.path.splitext(src)[1].lower()
+    do_fix = ext == '.pdf' or force
+    if ext in SKIP_FIX and not force:
+        sys.stderr.write(
+            "warning: %s already converts in logical order; the Arabic order fix is "
+            "skipped (use --force-fix only if you know the text is reversed)\n" % ext)
+    elif ext in SKIP_FIX and force:
+        sys.stderr.write(
+            "warning: forcing the Arabic order fix on %s - this will reverse text that "
+            "is already correct\n" % ext)
+
     exe = os.path.expanduser('~/.local/bin/markitdown')
     raw = subprocess.run([exe, src], capture_output=True, text=True)
     if raw.returncode != 0:
         sys.stderr.write(raw.stderr); sys.exit(raw.returncode)
     out = []
     for line in raw.stdout.split('\n'):
-        out.append(fix_line(line) if AR.search(line) else line)
+        out.append(fix_line(line) if (do_fix and AR.search(line)) else line)
     text = '\n'.join(out)
     if dst:
         open(dst, 'w', encoding='utf-8').write(text)
