@@ -1,19 +1,24 @@
 # فريق العمل — سند وإنكتس
 
-**آخر تحديث:** ٢٨ ديسمبر ٢٠٢٦ · **المصدر:** [`الجرد.md`](../../blob/main/الجرد.md) — نفس الأرقام ونفس الأسماء، من غير أي إضافة.
+**آخر تحديث:** ٢٨ ديسمبر ٢٠٢٦ · **المصدر:** [`الجرد.md`](../../blob/main/الجرد.md) — نفس الأسماء ونفس الأرقام.
 
 ## إجمالي الفريق
 
 | النوع | سند | إنكتس | مشترك | الإجمالي |
 |---|---|---|---|---|
 | مهارات | ٣٠ | ٢١ | ٨٦ | **١٣٧** |
-| أدوات (٣ أدوات + ١ CI) | ١ | ١ | ٢ | **٤** |
-| وكلاء ومسارات آلية | ٠ | ١ | ٣ | **٤** |
-| **الإجمالي** | **٣١** | **٢٣** | **٩١** | **١٤٥** |
+| أدوات (`tools/` — ١٦ ملف) | ١ | ١ | ١ | **٣** |
+| مسار CI | ٠ | ٠ | ١ | **١** |
+| وكلاء ومسارات آلية | ٣ | ١ | ١٠ | **١٤** |
+| **الإجمالي** | **٣٤** | **٢٣** | **٩٨** | **١٥٥** |
 
-**حالة الفريق كله:** ٧ شغال · ٩١ متاح · ٣٩ محتاج تركيب (زي ما هي في `TEAMS.md`).
+**تعريف الأرقام (نفس تعريف `الجرد.md`):**
 
-**ملاحظة على الأعداد:** الـ«١٤ وكيل» اللي في الجرد منهم ١٢ ملف تعريف جوه المهارات — دول محسوبين مع مهاراتهم هنا، ومجموعين في صف واحد اسمه «تعريفات وكلاء المهارات». الصفوف الأربعة في «وكلاء ومسارات آلية» هي: تعريفات الوكلاء الـ١٢، AlphaCode، `pipeline.py`، والفرق الـ١٢. عشان كده إجمالي الفريق هنا ١٤٥ عنصر مش ١٥٤: الـ١٢ تعريف مش محسوبين مرتين.
+- **أدوات = ٣:** `markitdown-ar` · `video-pipeline` · `alphacode`. مجموع ملفاتهم ١٦ (٥ + ٧ + ٤)، وكلهم على فروع مش على `main`.
+- **مسار CI = ١:** `.github/workflows/alphacode-smoke.yml` — ملف مستقل، مش تابع لفولدر أداة.
+- **وكلاء ومسارات آلية = ١٤:** ١٢ ملف `agents/openai.yaml` + AlphaCode + `pipeline.py`. كل واحد منهم مكتوب صراحة في الجدول تحت.
+
+**حالة المهارات:** ٧ شغال · ٩١ متاح · ٣٩ محتاج تركيب (زي `TEAMS.md`).
 
 ---
 
@@ -23,6 +28,10 @@
 
 | الاسم | النوع | بيعمل إيه | الحالة | ليه هنا |
 |---|---|---|---|---|
+| `markitdown-ar` (٥ ملفات) | أداة | تحويل مستندات لـMarkdown + إصلاح ترتيب العربي المقلوب في PDF (أرقام، لاتيني، أقواس، cid) مع اختبار ١٦ حالة | شغالة | ملفات سند عربية PDF محتاجة استخراج نص سليم |
+| `eu-ai-act-readiness/agents/openai.yaml` | وكيل | تعريف وكيل لمهارة `eu-ai-act-readiness`: اسم عرض + وصف + `default_prompt` جاهز | موجود | بيتبع مهارته `eu-ai-act-readiness` |
+| `pdf-processing/agents/openai.yaml` | وكيل | تعريف وكيل لمهارة `pdf-processing`: اسم عرض + وصف + `default_prompt` جاهز | موجود | بيتبع مهارته `pdf-processing` |
+| `spreadsheet-analysis/agents/openai.yaml` | وكيل | تعريف وكيل لمهارة `spreadsheet-analysis`: اسم عرض + وصف + `default_prompt` جاهز | موجود | بيتبع مهارته `spreadsheet-analysis` |
 | `budget-planning` | مهارة | موازنات | متاح | تمويل وعقود وفواتير |
 | `competitive-battlecard-creation` | مهارة | بطاقات منافسة | متاح | مقارنة تركيبات المنافسين |
 | `compliance-checklist-generation` | مهارة | قوائم امتثال | متاح | تمويل وعقود وفواتير |
@@ -60,6 +69,8 @@
 
 | الاسم | النوع | بيعمل إيه | الحالة | ليه هنا |
 |---|---|---|---|---|
+| `video-pipeline` (٧ ملفات) | أداة | نص → تعليق صوتي عربي → كابشن محروق → MP4 1080×1920، ببوابة ترفض الكابشن الغلط وقياس ebur128 | شغالة | إنتاج فيديو المحتوى |
+| `pipeline.py` (خط الفيديو) | مسار آلي | خط الفيديو الكامل من النص للملف النهائي | شغال | إنتاج المحتوى |
 | `accessibility-testing` | مهارة | فحص WCAG | متاح | هوية وبوسترات المحتوى |
 | `algorithmic-art` | مهارة | فن توليدي p5.js | متاح | هوية وبوسترات المحتوى |
 | `analytics-reporting` | مهارة | تقارير أداء | متاح | أرقام المنصات |
@@ -88,6 +99,18 @@
 
 | الاسم | النوع | بيعمل إيه | الحالة | ليه هنا |
 |---|---|---|---|---|
+| `alphacode` (٤ ملفات) | أداة | وكيل برمجة في التيرمنال، إصدار v1.1.50 بتحقق SHA-256، بمزوّد مجاني بدون مفتاح | شغالة | برمجة وأدوات الطرفين |
+| `alphacode-smoke.yml` | مسار CI | CI بيشغّل AlphaCode على إصدار مثبّت مع كل push يلمس الأداة | شغال | حماية المستودع من كسر الأداة |
+| `agent-evaluation/agents/openai.yaml` | وكيل | تعريف وكيل لمهارة `agent-evaluation`: اسم عرض + وصف + `default_prompt` جاهز | موجود | بيتبع مهارته `agent-evaluation` |
+| `agent-observability/agents/openai.yaml` | وكيل | تعريف وكيل لمهارة `agent-observability`: اسم عرض + وصف + `default_prompt` جاهز | موجود | بيتبع مهارته `agent-observability` |
+| `agent-red-teaming/agents/openai.yaml` | وكيل | تعريف وكيل لمهارة `agent-red-teaming`: اسم عرض + وصف + `default_prompt` جاهز | موجود | بيتبع مهارته `agent-red-teaming` |
+| `human-in-the-loop/agents/openai.yaml` | وكيل | تعريف وكيل لمهارة `human-in-the-loop`: اسم عرض + وصف + `default_prompt` جاهز | موجود | بيتبع مهارته `human-in-the-loop` |
+| `mcp-server-building/agents/openai.yaml` | وكيل | تعريف وكيل لمهارة `mcp-server-building`: اسم عرض + وصف + `default_prompt` جاهز | موجود | بيتبع مهارته `mcp-server-building` |
+| `multi-agent-orchestration/agents/openai.yaml` | وكيل | تعريف وكيل لمهارة `multi-agent-orchestration`: اسم عرض + وصف + `default_prompt` جاهز | موجود | بيتبع مهارته `multi-agent-orchestration` |
+| `prompt-injection-defense/agents/openai.yaml` | وكيل | تعريف وكيل لمهارة `prompt-injection-defense`: اسم عرض + وصف + `default_prompt` جاهز | موجود | بيتبع مهارته `prompt-injection-defense` |
+| `skill-supply-chain-audit/agents/openai.yaml` | وكيل | تعريف وكيل لمهارة `skill-supply-chain-audit`: اسم عرض + وصف + `default_prompt` جاهز | موجود | بيتبع مهارته `skill-supply-chain-audit` |
+| `tool-schema-design/agents/openai.yaml` | وكيل | تعريف وكيل لمهارة `tool-schema-design`: اسم عرض + وصف + `default_prompt` جاهز | موجود | بيتبع مهارته `tool-schema-design` |
+| AlphaCode (التيرمنال) | وكيل | يقرا المستودع ويعدّل ويشغّل اختبارات من التيرمنال | شغال | برمجة الطرفين |
 | `academy-guide` | مهارة | شرح منتجات Claude | متاح | شرح أدوات Claude للفريق |
 | `agent-evaluation` | مهارة | تقييم وكيل | محتاج تركيب — محتاج: بيانات تقييم | سيد وزغلول نفسهم |
 | `agent-observability` | مهارة | تتبع وتكلفة | محتاج تركيب — محتاج: منصة تتبع | سيد وزغلول نفسهم |
