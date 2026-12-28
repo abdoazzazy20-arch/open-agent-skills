@@ -44,9 +44,11 @@ pdftotext FILE.pdf - | python3 -c "
 import sys,unicodedata,re
 n=unicodedata.normalize('NFKC',sys.stdin.read())
 n=re.sub(r'[\u200b-\u200f\u202a-\u202e\u2066-\u2069]','',n)
-bad=n.count('اإ')+n.count('اأ')+n.count('اال')
+bad=n.count('\u0627\u0625')+n.count('\u0627\u0623')+n.count('\u0627\u0627\u0644')
 print('bad',bad)"
 ```
+
+**ليه السكربت مكتوب بـ`\u0627` مش بالحروف؟** عشان يبقى قابل للنسخ من غير ما الـbidi يلخبطه. التلاتة اللي بيتقاسوا هما: `اإ` و`اأ` و`اال` — نفس اللي في جدول الأمثلة فوق.
 
 ## القاعدة
 
