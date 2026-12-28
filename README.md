@@ -22,6 +22,21 @@ Each skill's upstream commit, folder and licence is listed in [MANIFEST.md](MANI
 
 The folders sit flat under `skills/` so each one can be copied on its own. Where two upstream repositories used the same skill name, the seb1n one is suffixed `-seb1n` and MANIFEST.md shows both.
 
+## Arabic documents
+
+An Arabic PDF produced for a delivery is not ready until its **text layer** passes one check. LibreOffice exports (DOCX/XLSX to PDF) keep the "لا" ligature mirrored in the text layer while the page itself looks correct, so the file reads backwards for anything that copies, parses or re-opens it — the Excel sheet is stored as "اإلكسل" instead of "الإكسل".
+
+```bash
+pdftotext FILE.pdf - | python3 -c "
+import sys,unicodedata,re
+n=unicodedata.normalize('NFKC',sys.stdin.read())
+n=re.sub(r'[\u200b-\u200f\u202a-\u202e\u2066-\u2069]','',n)
+bad=n.count('اإ')+n.count('اأ')+n.count('اال')
+print('bad',bad)"
+```
+
+**`bad` must be 0 before anything is delivered.** A file that fails is not sent. The problem, the tested fix (HTML + Noto Naskh Arabic + Chrome headless, confirmed with `pdffonts` showing Identity-H and uni=yes) and the full rule are in [rules/arabic-pdf-check.md](rules/arabic-pdf-check.md).
+
 ## Install
 
 Claude Code, personal skills:
